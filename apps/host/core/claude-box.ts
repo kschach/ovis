@@ -1,4 +1,4 @@
-import { claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeInputBoxContent, claudeInputDraft, claudePasteCut, claudePasteEndMatches, claudePasteMatches, claudeReaderPasteMatches, claudeReaderPrompt, claudeRestoredDraft, claudeSendAnywayMatches, claudeTallScreen, foldedPlaceholder, isClaudeHeld } from "../agents/claude/claude-input.ts";
+import { claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeInputBoxContent, claudeInputDraft, claudePasteCut, claudePasteEndMatches, claudePasteMatches, claudeReaderPasteMatches, claudeReaderPrompt, claudeRestoredDraft, claudeSendAnywayMatches, claudeTallScreen, claudeWithoutCompletion, foldedPlaceholder, isClaudeHeld } from "../agents/claude/claude-input.ts";
 import { registry } from "../dialogs/registry.ts";
 import { paneRead } from "../herdr/client.ts";
 import { parseInteractivePrompt } from "../panes/prompt-read.ts";
@@ -33,7 +33,7 @@ export async function claudeTallRead(paneId: string, live: string, pasted: strin
 export function claudeBoxHolds(screen: string, colors: string | null, expected: ClaudeInput, redraw?: ClaudeRedraw, tall?: string | null): boolean {
   if (!claudeInputDraft(screen, colors) && claudeReaderPrompt(screen) === null) return false;
   if ("clear" in expected) return claudeClearableDraft(screen, colors) === expected.clear;
-  if ("restored" in expected) return colors !== null && claudeDraftRows(screen) === expected.restored;
+  if ("restored" in expected) return colors !== null && claudeDraftRows(claudeWithoutCompletion(screen, colors)) === expected.restored;
   if ("box" in expected) return claudeDraftRows(screen) === expected.box;
   if (expected.over) return claudeSendAnywayMatches(screen, expected.over, expected.pasted);
   if (claudeRestoredDraft(screen, colors, expected.pasted, true) !== null) return true;
@@ -50,7 +50,7 @@ export function claudeBoxHolds(screen: string, colors: string | null, expected: 
   if (claudeReaderPasteMatches(screen, expected.pasted, redraw?.past)) return true;
   if (redraw && !redraw.only(claudeBoxWords(screen, redraw.past))) return false;
   return claudeFoldedPasteMatches(screen, expected.pasted, redraw?.past) || (colors !== null
-    && (claudePasteMatches(screen, expected.pasted) || (claudePasteEndMatches(screen, expected.pasted) && expected.watch?.vouches() === true)));
+    && (claudePasteMatches(claudeWithoutCompletion(screen, colors), expected.pasted) || (claudePasteEndMatches(screen, expected.pasted) && expected.watch?.vouches() === true)));
 }
 
 /** What one plain read shows where Claude's box is. Only Claude's old hint over our own paste needs its colours. */
