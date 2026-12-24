@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
 import invisible from "../../fixtures/claude-invisible-rows.json";
 import recorded from "../../fixtures/claude-paste-rows.json";
-import { claudeInputDraft, claudePasteEndMatches, claudePasteMatches, claudeReaderPasteMatches, claudeRestoredDraft, claudeSendAnywayMatches, parseClaudeSuggestion } from "./claude-input.ts";
+import { claudeFoldedPasteMatches, claudeInputDraft, claudePasteEndMatches, claudePasteMatches, claudeReaderPasteMatches, claudeRestoredDraft, claudeSendAnywayMatches, claudeShellEmpty, parseClaudeSuggestion } from "./claude-input.ts";
 
 // Claude Code 2.1.351 as herdr reads it: typed rows start `❯` and a no-break space, continuation rows two spaces, and
 // no row reaches past two columns inside the rule. herdr's text read drops the spaces that end a row.
@@ -421,5 +421,52 @@ describe("Claude's own words in the colors of a theme (#7034)", () => {
       // a color the footer does not show proves nothing
       expect(holds(screen(footer, `${cursor("T")}${paint("38;2;200;30;30", 'ry "how does server.js work?"')}`))).toBe(true);
     }
+  });
+});
+
+// Claude Code 2.1.357 in a pane of 60 columns: a `!` that starts a paste takes the place of the `❯`
+describe("a message that starts with `!`, which Claude takes in shell mode", () => {
+  const X = (count: number) => "x".repeat(count);
+  const recordedShell: readonly (readonly [string, readonly string[]])[] = [
+    ["!ls -la /tmp", ["!\xa0ls -la /tmp"]],
+    ["! ls -la /tmp", ["!\xa0 ls -la /tmp"]],
+    ["! echo alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma",
+      ["!\xa0 echo alpha beta gamma delta epsilon zeta eta theta iota", "  kappa lambda mu nu xi omicron pi rho sigma"]],
+    [`!echo ${X(130)}`, [`!\xa0echo ${X(51)}`, `  ${X(56)}`, `  ${X(23)}`]],
+    ["!echo one\necho two", ["!\xa0echo one", "  echo two"]],
+    ["!!ls", ["!\xa0!ls"]],
+  ];
+
+  test.each(recordedShell)("is known in its box: %s", (sent, rows) => {
+    const screen = boxOf(60, rows);
+    expect(claudePasteMatches(screen, sent)).toBe(true);
+    expect(claudeRestoredDraft(screen, screen, sent, true)).toBe(sent);
+  });
+
+  test("is not taken for another command, nor for the same words as a prompt", () => {
+    const shell = boxOf(60, ["!\xa0ls -la /tmp"]), prompt = boxOf(60, ["❯\xa0ls -la /tmp"]);
+    for (const other of ["!ls -la /tm", "!ls -la /tmp x", "! ls -la /tmp", "!!ls -la /tmp", "ls -la /tmp"]) expect(claudePasteMatches(shell, other), other).toBe(false);
+    expect(claudePasteMatches(prompt, "!ls -la /tmp")).toBe(false);
+    expect(claudePasteMatches(prompt, "ls -la /tmp")).toBe(true);
+    // a space before it leaves Claude out of shell mode
+    expect(claudePasteMatches(boxOf(60, ["❯\xa0 !ls"]), " !ls")).toBe(true);
+  });
+
+  test("is known folded, and only for a message that starts so", () => {
+    const folded = boxOf(60, ["!\xa0[Pasted text #1]"]);
+    expect(claudeFoldedPasteMatches(folded, `!${X(900)}`)).toBe(true);
+    expect(claudeFoldedPasteMatches(folded, X(900))).toBe(false);
+    expect(claudeFoldedPasteMatches(folded, "!ls")).toBe(false);
+  });
+
+  test("leaves an empty box in shell mode once cleared, which still stops a send", () => {
+    const tip = 'Try "fix lint errors"';
+    const grey = boxOf(60, [`!\xa0\x1b[2m${tip}\x1b[0m`]), typedTip = boxOf(60, [`!\xa0${tip}`]);
+    expect(claudeShellEmpty(boxOf(60, ["!"]), null)).toBe(true);
+    expect(claudeShellEmpty(plain(grey), grey)).toBe(true);
+    expect(claudeInputDraft(plain(grey), grey)).toBe(true);
+    expect(claudeShellEmpty(plain(grey), null)).toBe(false);
+    expect(claudeShellEmpty(typedTip, typedTip)).toBe(false);
+    expect(claudeShellEmpty(boxOf(60, ["❯"]), null)).toBe(false);
   });
 });

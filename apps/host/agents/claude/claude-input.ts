@@ -224,6 +224,16 @@ export function claudeInputEmpty(live: string, colors: string | null): boolean {
     && !claudeInputDraft(live, colors);
 }
 
+/** Whether Claude's box is in shell mode (`!`) with nothing typed in it: blank, or Claude's own grey words. One Esc there leaves that mode. */
+export function claudeShellEmpty(live: string, colors: string | null): boolean {
+  const box = claudeInputBox(live);
+  if (box === null || box === "clipped" || !box.plain[0]?.startsWith("!")) return false;
+  if ([box.plain[0].slice(1), ...box.plain.slice(1)].join("").trim() === "") return true;
+  const shown = colors === null ? null : claudeInputBox(colors);
+  if (shown === null || shown === "clipped" || shown.plain.join("\n") !== box.plain.join("\n")) return false;
+  return claudeOwnWords([shown.raw[0]!.replace("!", "❯"), ...shown.raw.slice(1)], footerColors(shown.below)) !== null;
+}
+
 /** What empties a one-row Claude input box: the row after the cursor, then before it (measured on 2.1.295; Ctrl+Y puts it back). */
 export const CLAUDE_CLEAR_INPUT_KEYS = ["ctrl+k", "ctrl+u"];
 
@@ -326,7 +336,7 @@ const FOLDED_SINGLE_LINE_MIN = 800;
 export function claudeFoldedPasteMatches(live: string, pasted: string, past?: readonly string[]): boolean {
   const box = claudeInputBox(live);
   const rows = box === null ? claudeReaderPrompt(live, past)?.split("\n") : box === "clipped" ? undefined : box.plain;
-  if (!rows?.[0]?.startsWith("❯")) return false;
+  if (!rows?.[0] || heldBehindPrompt(rows[0], pasted) === null) return false;
   const compact = [withoutIdePill(rows[0].slice(1)), ...rows.slice(1)].join("").replace(/[\s\u00a0]+/g, "");
   const match = FOLDED_PASTE_ONLY.exec(compact);
   if (match === null) return false;
@@ -474,17 +484,28 @@ export function claudeSendAnywayMatches(live: string, over: string, pasted: stri
   return (before.length > 0 ? [0, 1] : [0]).some((lead) => drawnAs([first.slice(2), ...rest], claudeLayout(last.slice(2) + pasted, box.width, lead)));
 }
 
-/** Claude's `❯` box holding typed text: its rows without `❯` and indent, and how Claude lays `text` out in it. Null for any other box. */
-function claudeTyped(live: string, text: string): { rows: string[]; laid: ReturnType<typeof claudeLayout> } | null {
+/**
+ * What Claude's box holds of a message, by the prompt the box starts with. A `!` that starts a message puts Claude in shell
+ * mode: the box then starts with that `!` where its `❯` was, and holds the rest (2.1.357). Null: this box does not hold it.
+ */
+function heldBehindPrompt(first: string | undefined, text: string): string | null {
+  if (first?.startsWith("❯")) return text;
+  return first?.startsWith("!") && text.startsWith("!") ? text.slice(1) : null;
+}
+
+/** Claude's box holding typed text: its rows without prompt and indent, `text` as it holds it, and how Claude lays that out. Null for any other box. */
+function claudeTyped(live: string, text: string): { rows: string[]; text: string; laid: ReturnType<typeof claudeLayout> } | null {
   const box = claudeInputBox(live);
-  if (box === null || box === "clipped" || !box.plain[0]?.startsWith("❯") || foldedPlaceholder(box.plain.join("\n"))) return null;
+  if (box === null || box === "clipped" || foldedPlaceholder(box.plain.join("\n"))) return null;
+  const inside = heldBehindPrompt(box.plain[0], text);
+  if (inside === null) return null;
   const [first, ...more] = drawnRows(box);
   const rest = unindented(more);
   if (rest === null) return null;
   const typed = first!.slice(1).replace(/^ /, "");
   // Claude lays its IDE pill out as if it were typed before the text
   const pill = CLAUDE_IDE_PILL_RE.exec(typed)?.[0].trimEnd();
-  return { rows: [typed, ...rest], laid: claudeLayout(pill === undefined ? text : `${pill} ${text}`, box.width) };
+  return { rows: [typed, ...rest], text: inside, laid: claudeLayout(pill === undefined ? inside : `${pill} ${inside}`, box.width) };
 }
 
 /**
@@ -595,7 +616,7 @@ export function claudeRestoredDraft(live: string, colors: string | null, sent: s
   // Before a write the rows must be the ones Claude draws at this width, every break told by what they show: a later draft
   // can differ from `sent` where one is not. A copy only shown may still be laid out at another width.
   if (drawnAs(rows, laid) && (!forWrite || laid.shown)) return sent;
-  return !forWrite && rowsSpell([withoutIdePill(` ${rows[0]!}`).slice(1), ...rows.slice(1)], claudePasted(sent).replace(/\u00a0/g, " ")) ? sent : null;
+  return !forWrite && rowsSpell([withoutIdePill(` ${rows[0]!}`).slice(1), ...rows.slice(1)], claudePasted(typed.text).replace(/\u00a0/g, " ")) ? sent : null;
 }
 
 /**

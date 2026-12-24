@@ -833,6 +833,62 @@ it.skipIf(!linux).each(["send", "take_back"] as const)("%s refuses an emptied bo
   expect(typed()).toEqual([]);
 });
 
+for (const runtime of ["herdr", "herdr-core"] as const) {
+  const on = (run: () => Promise<void>) => async () => {
+    using _capabilities = spyOn(served, "capabilities").mockReturnValue(runtime === "herdr" ? served.HERDR : served.HERDR_CORE);
+    if (runtime === "herdr") scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    await run();
+  };
+  const shown = (row: string) => [RULE, row, RULE, "  ! for shell mode"].join("\n");
+
+  it.skipIf(!linux)(`sends a message that starts with an exclamation mark, which Claude shows behind its shell prompt, on ${runtime}`, on(async () => {
+    for (const [text, row] of [["!ls /tmp", "! ls /tmp"], ["! ls /tmp", "!  ls /tmp"]] as const) {
+      record("idle");
+      await foregroundChoice("w:p1");
+      calls = [];
+      screen = box("");
+      onCall = call => { if (call.method === "pane.send_text") screen = shown(row); };
+      await submit()("w:p1", text, text, Date.now());
+      expect(typed().map(call => call.method)).toEqual(["pane.send_text", "pane.send_keys"]);
+      expect(typed()[1]?.params["keys"]).toEqual(["Enter"]);
+    }
+  }));
+
+  it.skipIf(!linux)(`presses no Enter while that box holds another command, on ${runtime}`, on(async () => {
+    const again = await withheldPaste("!ls /tmp", "! ls /tmp x");
+    await expect(submit()("w:p1", "!ls /tmp", "!ls /tmp", Date.now(), false, undefined, again("send"))).rejects.toMatchObject({ code: "input_changed" });
+    expect(typed()).toEqual([]);
+    screen = shown("! ls /tmp");
+    await submit()("w:p1", "!ls /tmp", "!ls /tmp", Date.now(), false, undefined, again("send"));
+    expect(typed().map(call => call.params["keys"])).toEqual([["Enter"]]);
+  }));
+
+  // the first Esc can close Claude's list of completions, and the last leaves shell mode
+  for (const after of [["same", "empty", "prompt"], ["same", "same", "empty", "prompt"]] as const) {
+    it.skipIf(!linux)(`takes back a command and leaves shell mode with ${after.length} Esc, on ${runtime}`, on(async () => {
+      const again = await withheldPaste("!ls /tmp", "! ls /tmp x");
+      screen = shown("! ls /tmp");
+      let keys = 0;
+      onCall = call => {
+        if (call.method !== "pane.send_keys") return;
+        const next = after[keys++];
+        screen = next === "same" ? shown("! ls /tmp") : next === "empty" ? shown("! ") : box("");
+      };
+      await submit()("w:p1", "!ls /tmp", "!ls /tmp", Date.now(), false, undefined, again("take_back"));
+      expect(typed().map(call => call.params["keys"])).toEqual(after.map(() => ["esc"]));
+    }));
+  }
+
+  it.skipIf(!linux)(`presses no further Esc over words typed while a command is taken back, on ${runtime}`, on(async () => {
+    const again = await withheldPaste("!ls /tmp", "! ls /tmp x");
+    screen = shown("! ls /tmp");
+    let keys = 0;
+    onCall = call => { if (call.method === "pane.send_keys" && ++keys === 2) screen = shown("! make install"); };
+    await expect(submit()("w:p1", "!ls /tmp", "!ls /tmp", Date.now(), false, undefined, again("take_back"))).rejects.toBeInstanceOf(HerdrError);
+    expect(typed().map(call => call.params["keys"])).toEqual([["esc"], ["esc"]]);
+  }));
+}
+
 it.skipIf(!linux)("refuses Take it back while Claude works, since Esc would stop its turn, pressing nothing", async () => {
   const again = await withheldPaste("hello", "❯ hello extra");
   screen = [RULE, "❯ hello", RULE].join("\n");

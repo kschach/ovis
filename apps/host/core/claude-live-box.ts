@@ -11,7 +11,7 @@ import { capabilities } from "../runtime/capabilities.ts";
 import { claudeProcesses } from "../agents/claude/transcript-claude.ts";
 import { paneProcessRoots } from "../panes/transcript-paths.ts";
 import { claudeForegroundWaiting, claudeRestoredPaste } from "../agents/claude/claude-store.ts";
-import { claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudePasteCut, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudePasteCut, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeShellEmpty, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { heldCandidate, lastChatSubmitted } from "../panes/command-sends.ts";
 import { parseInteractivePrompt } from "../panes/prompt-read.ts";
 import { registry } from "../dialogs/registry.ts";
@@ -45,6 +45,9 @@ const RESTORED_CLEAR_GAP_MS = 200;
 const RESTORED_CLEAR_SETTLE_MS = 300;
 
 const RESTORED_CLEAR_RESERVE_MS = 2_000;
+
+/** Esc presses a box in shell mode (`!`) may take after the two that clear it: the first of all can close Claude's list of completions instead, and the last leaves the mode. */
+const SHELL_CLEAR_MORE = 2;
 
 /**
  * hc's terminal.read joins soft wraps, but the ANSI paint keeps physical rows. A fresh
@@ -233,7 +236,9 @@ export async function freeClaudeBox(writer: Writer, paneId: string, working: boo
   if (box === null || working || automatic || (!typed && (withheld || !await restoredPaste(paneId, live, sent)))) {
     throw new InputDraftError(claudeClearableDraft(live, colors), undefined, claudeSendAnywayBox(live), claudeRefusalMessage(live));
   }
-  const confirm = target ? () => target.confirm(() => claudeInputReady(paneId, undefined, { restored: box })).catch(() => false) : undefined;
+  /** The rows the next Esc is for. */
+  let held = box;
+  const confirm = target ? () => target.confirm(() => claudeInputReady(paneId, undefined, { restored: held })).catch(() => false) : undefined;
   // Claude's records were read meanwhile: the box they were checked for must still be the one the Esc presses clear
   if (!typed) {
     const [now] = await claudeBoxReads(paneId);
@@ -256,9 +261,19 @@ export async function freeClaudeBox(writer: Writer, paneId: string, working: boo
   // fixed wait: Claude Code takes the second Esc only after a gap
   await Bun.sleep(RESTORED_CLEAR_GAP_MS);
   if (!await press()) return;
-  // fixed wait: the box redraws after the two Esc presses before it reads empty
-  await Bun.sleep(RESTORED_CLEAR_SETTLE_MS);
-  if (claudeInputDraft(...await claudeBoxReads(paneId))) throw new HerdrError("input_draft", CLAUDE_INPUT_DRAFT_MESSAGE);
+  for (let more = 0; ; more++) {
+    // fixed wait: the box redraws after the Esc presses before it reads empty
+    await Bun.sleep(RESTORED_CLEAR_SETTLE_MS);
+    const now = await claudeBoxReads(paneId);
+    if (!claudeInputDraft(...now)) return;
+    const rows = claudeDraftRows(now[0]);
+    // only over the same command, or the empty `!` it leaves: never over what somebody typed since
+    if (more === SHELL_CLEAR_MORE || !box.startsWith("!") || rows === null || (rows !== held && !claudeShellEmpty(...now))) {
+      throw new HerdrError("input_draft", CLAUDE_INPUT_DRAFT_MESSAGE);
+    }
+    held = rows;
+    if (!await press()) return;
+  }
 }
 
 /** Whether the screen alone shows Claude's live prompt: its box, or the prompt of a Claude without one, with nothing behind it. */
