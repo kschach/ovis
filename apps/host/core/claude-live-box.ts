@@ -11,7 +11,7 @@ import { capabilities } from "../runtime/capabilities.ts";
 import { claudeProcesses } from "../agents/claude/transcript-claude.ts";
 import { paneProcessRoots } from "../panes/transcript-paths.ts";
 import { claudeForegroundWaiting, claudeRestoredPaste } from "../agents/claude/claude-store.ts";
-import { claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudePasteCut, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeShellEmpty, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudePasteCut, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeShellEmpty, claudeWithoutCompletion, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { heldCandidate, lastChatSubmitted } from "../panes/command-sends.ts";
 import { parseInteractivePrompt } from "../panes/prompt-read.ts";
 import { registry } from "../dialogs/registry.ts";
@@ -231,7 +231,8 @@ export async function freeClaudeBox(writer: Writer, paneId: string, working: boo
   };
   const [live, colors] = await claudeBoxReads(paneId);
   if (!claudeInputDraft(live, colors)) return;
-  const box = claudeDraftRows(live);
+  // the first Esc also takes away a completion Claude draws in grey: the rows are compared without it
+  const box = claudeDraftRows(claudeWithoutCompletion(live, colors));
   const typed = claudeRestoredDraft(live, colors, sent, true) !== null;
   if (box === null || working || automatic || (!typed && (withheld || !await restoredPaste(paneId, live, sent)))) {
     throw new InputDraftError(claudeClearableDraft(live, colors), undefined, claudeSendAnywayBox(live), claudeRefusalMessage(live));
@@ -241,8 +242,8 @@ export async function freeClaudeBox(writer: Writer, paneId: string, working: boo
   const confirm = target ? () => target.confirm(() => claudeInputReady(paneId, undefined, { restored: held })).catch(() => false) : undefined;
   // Claude's records were read meanwhile: the box they were checked for must still be the one the Esc presses clear
   if (!typed) {
-    const [now] = await claudeBoxReads(paneId);
-    if (claudeDraftRows(now) !== box) throw new InputDraftError(null, undefined, claudeSendAnywayBox(now), claudeRefusalMessage(now));
+    const [now, nowColors] = await claudeBoxReads(paneId);
+    if (claudeDraftRows(claudeWithoutCompletion(now, nowColors)) !== box) throw new InputDraftError(null, undefined, claudeSendAnywayBox(now), claudeRefusalMessage(now));
   }
   if (deadline - Date.now() < RESTORED_CLEAR_RESERVE_MS) throw new HerdrError("submit_timeout", "Too little time was left to clear Claude Code's input box and send; nothing was typed");
   // the read proved the box holds the copy: a lone Esc on an EMPTY box would open Claude's
@@ -266,7 +267,7 @@ export async function freeClaudeBox(writer: Writer, paneId: string, working: boo
     await Bun.sleep(RESTORED_CLEAR_SETTLE_MS);
     const now = await claudeBoxReads(paneId);
     if (!claudeInputDraft(...now)) return;
-    const rows = claudeDraftRows(now[0]);
+    const rows = claudeDraftRows(claudeWithoutCompletion(...now));
     // only over the same command, or the empty `!` it leaves: never over what somebody typed since
     if (more === SHELL_CLEAR_MORE || !box.startsWith("!") || rows === null || (rows !== held && !claudeShellEmpty(...now))) {
       throw new HerdrError("input_draft", CLAUDE_INPUT_DRAFT_MESSAGE);

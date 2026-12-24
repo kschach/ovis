@@ -151,7 +151,11 @@ const isRule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX
 
 const boxRowText = (line: string) => Bun.stripANSI(line);
 
-interface ClaudeBoxRows { plain: string[]; raw: string[]; below: string[]; width: number }
+/** What Claude writes on the box's top rule while it scrolls the box: `─── ↑ 9 more ───` (2.1.357). */
+const BOX_SCROLLED_RE = / ↑ \d+ more ─/;
+
+/** `start`: the row its first one is on the screen. `scrolled`: its top rule says that more rows are above. */
+interface ClaudeBoxRows { plain: string[]; raw: string[]; below: string[]; width: number; start: number; scrolled: boolean }
 
 /**
  * Claude Code's input box: the rows between the screen's last two rules (a named session labels
@@ -174,7 +178,7 @@ function claudeBoxParts(screen: string): ClaudeBoxRows & { cut: boolean } | null
   const boxRule = (line: string): boolean => isRule(line) && !/^\s/.test(line) && displayWidth(line.trim()) >= width;
   let start = end - 1;
   while (start >= 0 && !boxRule(plain[start]!)) start--;
-  return { plain: plain.slice(start + 1, end), raw: raw.slice(start + 1, end), below: raw.slice(end + 1), width, cut: start < 0 };
+  return { plain: plain.slice(start + 1, end), raw: raw.slice(start + 1, end), below: raw.slice(end + 1), width, start: start + 1, scrolled: start >= 0 && BOX_SCROLLED_RE.test(plain[start]!), cut: start < 0 };
 }
 
 const CLAUDE_TIP_ROW_RE = /^Try "[^"]+"$/;
@@ -228,10 +232,37 @@ export function claudeInputEmpty(live: string, colors: string | null): boolean {
 export function claudeShellEmpty(live: string, colors: string | null): boolean {
   const box = claudeInputBox(live);
   if (box === null || box === "clipped" || !box.plain[0]?.startsWith("!")) return false;
-  if ([box.plain[0].slice(1), ...box.plain.slice(1)].join("").trim() === "") return true;
+  if ([withoutIdePill(box.plain[0].slice(1)), ...box.plain.slice(1)].join("").trim() === "") return true;
   const shown = colors === null ? null : claudeInputBox(colors);
   if (shown === null || shown === "clipped" || shown.plain.join("\n") !== box.plain.join("\n")) return false;
   return claudeOwnWords([shown.raw[0]!.replace("!", "❯"), ...shown.raw.slice(1)], footerColors(shown.below)) !== null;
+}
+
+/**
+ * `live` without the rest of an earlier command that Claude draws in grey behind one typed in shell mode: its Enter runs
+ * only what is typed. The first character of that rest is under the cursor and drawn as typed text is (2.1.357), so the one
+ * before the grey goes too. `live` as it is without colors that show the same box, or where the two cannot be told apart.
+ */
+export function claudeWithoutCompletion(live: string, colors: string | null): string {
+  const box = claudeInputBox(live), shown = colors === null ? null : claudeInputBox(colors);
+  if (box === null || box === "clipped" || !box.plain[0]?.startsWith("!") || shown === null || shown === "clipped"
+    || shown.plain.join("\n") !== box.plain.join("\n")) return live;
+  const footer = footerColors(shown.below);
+  const cells = shown.raw.map((row) => sgrRuns(row).flatMap(({ text, dim, color }) => {
+    const grey = dim || (color !== null && (greyForeground(color) || footer.has(color)));
+    return Array.from(text, (character) => ({ character, grey }));
+  }));
+  // the prompt has a color of its own
+  for (const cell of cells[0]!.slice(0, 1)) cell.grey = false;
+  const row = cells.findIndex((line) => line.some(({ grey }) => grey));
+  if (row < 0) return live;
+  const from = cells[row]!.findIndex(({ grey }) => grey);
+  const typedAfter = [...cells[row]!.slice(from), ...cells.slice(row + 1).flat()].some(({ character, grey }) => !grey && character.trim() !== "");
+  // two columns are the prompt's or the indent's: what is under the cursor is then on the row before, or nothing is typed
+  if (from <= 3 || typedAfter) return live;
+  const lines = live.split("\n");
+  lines.splice(box.start + row, box.raw.length - row, cells[row]!.slice(0, from - 1).map(({ character }) => character).join(""));
+  return lines.join("\n");
 }
 
 /** What empties a one-row Claude input box: the row after the cursor, then before it (measured on 2.1.295; Ctrl+Y puts it back). */
@@ -486,11 +517,12 @@ export function claudeSendAnywayMatches(live: string, over: string, pasted: stri
 
 /**
  * What Claude's box holds of a message, by the prompt the box starts with. A `!` that starts a message puts Claude in shell
- * mode: the box then starts with that `!` where its `❯` was, and holds the rest (2.1.357). Null: this box does not hold it.
+ * mode: the box then starts with that `!` where its `❯` was, and holds the rest (2.1.357). Null: this box does not hold it,
+ * as no box holds a `!` with nothing behind it, which is only that mode.
  */
 function heldBehindPrompt(first: string | undefined, text: string): string | null {
   if (first?.startsWith("❯")) return text;
-  return first?.startsWith("!") && text.startsWith("!") ? text.slice(1) : null;
+  return first?.startsWith("!") && text.startsWith("!") && text.slice(1).trim() !== "" ? text.slice(1) : null;
 }
 
 /** Claude's box holding typed text: its rows without prompt and indent, `text` as it holds it, and how Claude lays that out. Null for any other box. */
@@ -498,7 +530,8 @@ function claudeTyped(live: string, text: string): { rows: string[]; text: string
   const box = claudeInputBox(live);
   if (box === null || box === "clipped" || foldedPlaceholder(box.plain.join("\n"))) return null;
   const inside = heldBehindPrompt(box.plain[0], text);
-  if (inside === null) return null;
+  // a scrolled box draws its `!` on the first row it shows, whatever stands above
+  if (inside === null || (box.scrolled && box.plain[0]!.startsWith("!"))) return null;
   const [first, ...more] = drawnRows(box);
   const rest = unindented(more);
   if (rest === null) return null;
@@ -522,14 +555,17 @@ const SCROLLED_ROWS_MIN = 3;
 
 /**
  * Whether the live box shows the end of `pasted`, its first rows not on screen: Claude scrolls a box taller than about
- * half the pane, drawing the last rows while the cursor is at the end, and no `❯`, which is on the first. Never enough by
+ * half the pane, drawing the last rows while the cursor is at the end, and no `❯`, which is on the first; in shell mode it
+ * draws the `!` on the first of those rows instead. Never enough by
  * itself: a change in a hidden row looks the same, so the caller must know that nothing else was typed (PasteWatch).
  */
 export function claudePasteEndMatches(live: string, pasted: string): boolean {
   const box = claudeInputBox(live);
   if (box === null || box === "clipped" || box.raw.length < SCROLLED_ROWS_MIN || foldedPlaceholder(box.plain.join("\n"))) return false;
-  const rows = unindented(drawnRows(box));
-  const laid = claudeLayout(pasted.trimEnd(), box.width).rows;
+  const drawn = drawnRows(box);
+  const shell = box.scrolled && drawn[0]!.startsWith("!") && pasted.startsWith("!");
+  const rows = unindented(shell ? [drawn[0]!.replace("!", " "), ...drawn.slice(1)] : drawn);
+  const laid = claudeLayout((shell ? pasted.slice(1) : pasted).trimEnd(), box.width).rows;
   return rows !== null && rows.length < laid.length && drawnAs(rows, { rows: laid.slice(-rows.length), full: false });
 }
 
@@ -541,13 +577,15 @@ export function claudePasteEndMatches(live: string, pasted: string): boolean {
 export function claudePasteCut(live: string, pasted: string): { lines: number; words: string } | null {
   const box = claudeBoxParts(live);
   if (!box?.cut) return null;
-  const laid = claudeLayout(pasted.trimEnd(), box.width).rows;
+  // Claude takes a `!` that starts a message as its prompt; the rows above tell whether it did
+  const prompt = pasted.startsWith("!") ? "!" : "❯";
+  const laid = claudeLayout((prompt === "!" ? pasted.slice(1) : pasted).trimEnd(), box.width).rows;
   const drawn = drawnRows(box);
   // only the rule itself may have left
-  const rows = unindented([drawn[0]?.replace(/^❯ ?/, "  ") ?? "", ...drawn.slice(1)]);
+  const rows = unindented([drawn[0]?.replace(prompt === "!" ? /^! ?/ : /^❯ ?/, "  ") ?? "", ...drawn.slice(1)]);
   while (rows?.at(-1)?.trim() === "") rows.pop();
   if (!rows?.length || !drawnAs(rows, { rows: laid.slice(-rows.length), full: false })) return null;
-  return { lines: live.split("\n").length + laid.length + 2, words: `❯ ${laid.join("\n")}` };
+  return { lines: live.split("\n").length + laid.length + 2, words: `${prompt} ${laid.join("\n")}` };
 }
 
 /**
@@ -610,7 +648,7 @@ export function claudeInputBoxText(live: string): string {
  */
 export function claudeRestoredDraft(live: string, colors: string | null, sent: string | null, forWrite = false): string | null {
   if (sent === null || sent.trim() === "" || colors === null || !claudeInputDraft(live, colors)) return null;
-  const typed = claudeTyped(live, sent);
+  const typed = claudeTyped(claudeWithoutCompletion(live, colors), sent);
   if (typed === null) return null;
   const { rows, laid } = typed;
   // Before a write the rows must be the ones Claude draws at this width, every break told by what they show: a later draft

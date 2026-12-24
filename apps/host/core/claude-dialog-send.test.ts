@@ -879,6 +879,29 @@ for (const runtime of ["herdr", "herdr-core"] as const) {
     }));
   }
 
+  it.skipIf(!linux)(`sends and takes back a command with the rest of an earlier one in grey behind it, on ${runtime}`, on(async () => {
+    const grey = shown("! ls -d \x1b[2m/tmp\x1b[0m");
+    const again = await withheldPaste("!ls -d", "! ls -d x");
+    screen = grey;
+    let keys = 0;
+    onCall = call => { if (call.method === "pane.send_keys") screen = [shown("! ls -d"), shown("! ls -d"), shown("! "), box("")][keys++]!; };
+    await submit()("w:p1", "!ls -d", "!ls -d", Date.now(), false, undefined, again("take_back"));
+    expect(typed().map(call => call.params["keys"])).toEqual([["esc"], ["esc"], ["esc"], ["esc"]]);
+
+    const whole = await withheldPaste("!ls -d /tmp", "! ls -d x");
+    screen = grey;
+    await expect(submit()("w:p1", "!ls -d /tmp", "!ls -d /tmp", Date.now(), false, undefined, whole("send"))).rejects.toMatchObject({ code: "input_changed" });
+    expect(typed()).toEqual([]);
+
+    record("idle");
+    await foregroundChoice("w:p1");
+    calls = [];
+    screen = box("");
+    onCall = call => { if (call.method === "pane.send_text") screen = grey; };
+    await submit()("w:p1", "!ls -d", "!ls -d", Date.now());
+    expect(typed().map(call => call.method)).toEqual(["pane.send_text", "pane.send_keys"]);
+  }));
+
   it.skipIf(!linux)(`presses no further Esc over words typed while a command is taken back, on ${runtime}`, on(async () => {
     const again = await withheldPaste("!ls /tmp", "! ls /tmp x");
     screen = shown("! ls /tmp");

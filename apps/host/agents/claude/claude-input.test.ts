@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
 import invisible from "../../fixtures/claude-invisible-rows.json";
 import recorded from "../../fixtures/claude-paste-rows.json";
-import { claudeFoldedPasteMatches, claudeInputDraft, claudePasteEndMatches, claudePasteMatches, claudeReaderPasteMatches, claudeRestoredDraft, claudeSendAnywayMatches, claudeShellEmpty, parseClaudeSuggestion } from "./claude-input.ts";
+import { claudeFoldedPasteMatches, claudeInputDraft, claudePasteCut, claudePasteEndMatches, claudePasteMatches, claudeReaderPasteMatches, claudeRestoredDraft, claudeSendAnywayMatches, claudeShellEmpty, claudeWithoutCompletion, parseClaudeSuggestion } from "./claude-input.ts";
 
 // Claude Code 2.1.351 as herdr reads it: typed rows start `❯` and a no-break space, continuation rows two spaces, and
 // no row reaches past two columns inside the rule. herdr's text read drops the spaces that end a row.
@@ -457,6 +457,52 @@ describe("a message that starts with `!`, which Claude takes in shell mode", () 
     expect(claudeFoldedPasteMatches(folded, `!${X(900)}`)).toBe(true);
     expect(claudeFoldedPasteMatches(folded, X(900))).toBe(false);
     expect(claudeFoldedPasteMatches(folded, "!ls")).toBe(false);
+  });
+
+  // after `!ls -d /tmp` was run; the first character of the rest is under the cursor, and not grey
+  const grey = (typed: string, rest: string) => boxOf(60, [`\x1b[38;5;211m!\xa0\x1b[39m${typed}${rest[0]}\x1b[2m${rest.slice(1)}\x1b[0m`]);
+
+  test("is known with the rest of an earlier command drawn in grey behind it, which is not taken for typed", () => {
+    for (const [text, rest] of [["ls", " -d /tmp"], ["ls -d", " /tmp"], ["ls -d ", "/tmp"], ["ls -", "d /tmp"]] as const) {
+      const screen = grey(text, rest);
+      expect(claudeRestoredDraft(plain(screen), screen, `!${text}`, true), text).toBe(`!${text}`);
+      expect(claudeRestoredDraft(plain(screen), screen, "!ls -d /tmp", true), text).toBeNull();
+      expect(claudePasteMatches(claudeWithoutCompletion(plain(screen), screen), `!${text}`), text).toBe(true);
+    }
+    const screen = grey("ls -d", " /tmp"), all = boxOf(60, ["!\xa0ls -d /tmp"]);
+    // without colors, or with those of another box, nothing is taken away
+    expect(claudeWithoutCompletion(plain(screen), null)).toBe(plain(screen));
+    expect(claudeWithoutCompletion(plain(screen), grey("ls -l", " /tmp"))).toBe(plain(screen));
+    expect(claudeWithoutCompletion(all, all)).toBe(all);
+    // typed text behind the grey, and the `❯` box, stay as they are
+    const mixed = boxOf(60, ["!\xa0ls \x1b[2m-d\x1b[0m /tmp"]), prompt = boxOf(60, ["❯\xa0ls -d \x1b[2m/tmp\x1b[0m"]);
+    for (const other of [mixed, prompt]) expect(claudeWithoutCompletion(plain(other), other)).toBe(plain(other));
+  });
+
+  test("is known by its last rows in a box Claude scrolls, which has the `!` on the first row it shows", () => {
+    const words = (from: number, to: number) => Array.from({ length: to - from }, (_, at) => `w${from + at}`).join(" ");
+    const sent = `!echo ${words(0, 150)}`;
+    const rows = [`!\xa0${words(121, 132)}`, `  ${words(132, 143)}`, `  ${words(143, 150)}`];
+    const screen = boxOf(60, rows).replace("─".repeat(60), `─── ↑ 9 more ${"─".repeat(47)}`);
+    expect(claudePasteEndMatches(screen, sent)).toBe(true);
+    expect(claudePasteEndMatches(screen, sent.slice(1))).toBe(false);
+    expect(claudePasteEndMatches(screen, `${sent}x`)).toBe(false);
+    // what it shows is not the whole of it
+    expect(claudePasteMatches(screen, `!${words(121, 150)}`)).toBe(false);
+    expect(claudePasteMatches(boxOf(60, rows), `!${words(121, 150)}`)).toBe(true);
+  });
+
+  test("is known by its last rows where its box leaves a low pane at the top", () => {
+    const rows = ["!\xa0echo one", "  echo two", "  echo three"], sent = "!echo one\necho two\necho three";
+    const low = (height: number) => boxOf(60, rows).split("\n").slice(-height).join("\n");
+    expect(claudePasteCut(low(5), sent)?.words).toBe("! echo one\necho two\necho three");
+    expect(claudePasteCut(low(4), sent)?.words).toBe("! echo one\necho two\necho three");
+    expect(claudePasteCut(low(4), `${sent}x`)).toBeNull();
+  });
+
+  test("is not a `!` alone, which only leaves Claude in shell mode", () => {
+    for (const sent of ["!", "! "]) expect(claudePasteMatches(boxOf(60, ["!"]), sent)).toBe(false);
+    expect(claudeShellEmpty(boxOf(60, ["!\xa0[⧉ 3 lines selected]"]), null)).toBe(true);
   });
 
   test("leaves an empty box in shell mode once cleared, which still stops a send", () => {
