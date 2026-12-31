@@ -534,3 +534,22 @@ it.skipIf(!LIVE[1].here)("herdr-core: the web adds a labeled tab to the app's wo
     expect(await documents()).toEqual(before);
   } finally { await next.stop(); }
 }, 30_000);
+
+it.skipIf(!LIVE[1].here)("herdr-core: the web opens a workspace beside the app's and leaves both documents alone", async () => {
+  await using live = await LIVE[1].start();
+  const { runtime, root, socket } = live, first = await live.open(root, ["sh"]), folder = join(root, "till");
+  mkdirSync(folder);
+  const doc = async (name: string) => await ask(socket, "doc.get", { name }) as { version: number; value: unknown };
+  const app = { spaces: [{ id: "home", name: "Home", tabs: [{ id: "one", name: "First", root: { type: "block", content: { terminal: first } } }] }] };
+  await ask(socket, "doc.set", { name: "herdr-app", value: app, version: (await doc("herdr-app")).version });
+  const documents = () => Promise.all(["herdr-app", "ovis-layout"].map(doc));
+  const before = await documents(), next = createNext(runtime);
+  const change = async (body: Change) => (await next.fetch(new Request("http://pc/v1/layout", { method: "POST", body: JSON.stringify(body) })))!;
+  try {
+    const response = await change({ do: "new_workspace", folder });
+    expect(response.status).toBe(200);
+    const { pane } = await response.json() as { pane: string };
+    expect((await runtime.read()).workspaces.map(({ name, panes }) => [name, panes])).toEqual([["Home", [first]], ["till", [pane]]]);
+    expect(await documents()).toEqual(before);
+  } finally { await next.stop(); }
+}, 30_000);
