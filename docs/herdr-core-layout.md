@@ -25,8 +25,9 @@ schema, reads the document before the terminals and retries a conflict once.
 
 ### App and SDK edits
 
-Even when the Herdr app arranges the core, Ovis can start a new tab in an existing workspace.
-The new terminal carries the workspace's `herdr.space` and a fresh `herdr.tab`. Neither client
+Even when the Herdr app arranges the core, Ovis can start a new tab in an existing workspace, or a
+new workspace. The new terminal carries the workspace's `herdr.space`, a fresh one for a new
+workspace, and a fresh `herdr.tab`. Neither client
 needs to write a layout document for this. Splits and moves still require Ovis to own the layout.
 
 After HTTP 409 `layout_not_saved`, inspect the panes before acting again. The shell already

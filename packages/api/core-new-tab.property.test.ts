@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
 import { tmpdir } from "node:os";
+import { basename } from "node:path";
 import { fc } from "../protocol/property.test-helpers.ts";
 import { arrange } from "./core.ts";
 import { changeCore, type Seen } from "./core-change.ts";
@@ -44,10 +45,27 @@ it("adds tabs by label to the requested Herdr app workspace without rearranging 
   }), { numRuns: 18, examples: [["shop", 2]] });
 });
 
+it("opens workspaces of their own beside those of the Herdr app without changing those or writing either document", async () => {
+  await fc.assert(fc.asyncProperty(fc.array(fc.constantFrom("Shop", "Logs", "가게", undefined), { minLength: 1, maxLength: 4 }), async (names) => {
+    const { look, change, calls, terminals } = desk("shop"), before = look(), folder = tmpdir();
+    for (const [at, name] of names.entries()) {
+      expect(await change({ do: "new_workspace", folder, ...name !== undefined && { name } })).toBe(`new-${at + 1}`);
+      const { labels } = terminals.at(-1)!, shown = look();
+      // also one that is called as the app's own is a workspace of its own
+      expect(shown.workspaces).toHaveLength(before.workspaces.length + at + 1);
+      expect(shown.workspaces.at(-1)).toMatchObject({ id: labels["herdr.space"], name: name ?? basename(folder), folder, panes: [`new-${at + 1}`] });
+      expect(shown.workspaces.slice(0, before.workspaces.length)).toEqual(before.workspaces);
+      expect(shown.tabs.slice(0, before.tabs.length)).toEqual(before.tabs);
+    }
+    expect(calls).toEqual(names.map(() => "terminal.run"));
+  }), { numRuns: 18, examples: [[["Shop", "Shop"]]] });
+});
+
 it("starts nothing for missing workspaces, unsupported layouts or a split in an app tab (#8502)", async () => {
   const app = desk("shop"), newer = desk("shop", 2);
   await expect(app.change({ do: "new_tab", workspace: "old" })).rejects.toThrow("There is no workspace");
   await expect(app.change({ do: "split", pane: "a", to: "right" })).rejects.toThrow("The Herdr app arranges");
   await expect(newer.change({ do: "new_tab", workspace: "shop" })).rejects.toThrow("A newer Ovis arranges");
+  await expect(newer.change({ do: "new_workspace", folder: tmpdir() })).rejects.toThrow("A newer Ovis arranges");
   expect([...app.calls, ...newer.calls]).toEqual([]);
 });

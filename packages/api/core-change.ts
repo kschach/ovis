@@ -169,7 +169,8 @@ export async function changeCore(
 
   switch (change.do) {
     case "new_workspace":
-      mayChange(seen);
+      // As a fresh tab: only labels on its own terminal, and the app takes it in by those.
+      checkSchema(seen);
       return await space(change.folder, change.name ?? folderName(change.folder)).catch(closedFolder);
     case "close_workspace":
       if (change.workspace === OTHER) throw new Error("These terminals belong to no workspace, and may have nothing to do with each other: close them one by one");
