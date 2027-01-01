@@ -1,8 +1,10 @@
-import { ChevronDown, Columns2, Ellipsis, Lock, Pencil, Plus, Rows2, SquareTerminal, Terminal, X } from "lucide-react";
+import { ChevronDown, Columns2, Ellipsis, Globe, Lock, Pencil, Plus, Rows2, SquareTerminal, Terminal, X } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { panesIn } from "../../../../packages/wire/shape.ts";
 import type { Change, Cuts, Pane, Pc, Tab, Workspace } from "../../../../packages/wire/v1.ts";
 import { useBackMeanwhile } from "../back.ts";
+import { useOpen } from "../box/open.ts";
+import { localPageAt, pageName } from "../box/pages.ts";
 import { tellClosed } from "../closed.ts";
 import type { Drafts } from "../drafts.ts";
 import { go, isPlain } from "../go.ts";
@@ -272,7 +274,7 @@ export const plusMakes = () => settings.newTab === "agent" && lastAgent() === ""
 /** The tabs of a workspace, one tap apart. A tab shows the pane of it that was looked at last. */
 export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { pcs: readonly PcView[]; pc: PcView; away: boolean; workspace: Workspace; pane: Pane; read: ScreenProps["read"]; layout: Layout; /** The menu of a tab is here, with all that can be done with it. */ asks: boolean }) {
   useLocks();
-  const whole = useWhole(asks), seen = useSyncExternalStore(read.subscribe, read.panes), narrow = useNarrow(), row = useRef<HTMLDivElement>(null), were = viewed(), part = useOrder(false);
+  const whole = useWhole(asks), seen = useSyncExternalStore(read.subscribe, read.panes), narrow = useNarrow(), pages = useLocalPages(pc, workspace, pane), row = useRef<HTMLDivElement>(null), were = viewed(), part = useOrder(false);
   const counted = tabsOf(pc, workspace), tabs = rowOf(pc, workspace).flatMap((tab) => {
     const ids = panesIn(tab.shape), on = ids.includes(pane.id), panes = ids.flatMap((id) => paneOf(pc, id) ?? []), front = on ? pane : paneOf(pc, lastOf(pc.address, ids, were)!);
     if (!front) return [];
@@ -365,6 +367,7 @@ export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { 
           const key = `tab:${tab.id}`, named = layout.naming === key, /** Its sign and how it stands, and no more. */ small = pinned && !named, /** Those that it counts: one with the graph of an OmO only for who is in it. */ its = panes.filter((one) => one === front || !isGraph(one)), locked = panes.find((one) => isLocked(pc, one));
           const choices: Choice[] = [
             ...narrow && panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: SquareTerminal, label: one.title, uses: "tab_pane", hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
+            ...narrow ? pages : [],
             ...layout.may ? [
               { icon: Pencil, label: t.renameTab, uses: "tab_rename" as const, act: () => layout.name(key) },
               ...narrow || tab.fixed ? [] : splits(front.id, layout),
@@ -407,6 +410,12 @@ export function Strip({ pcs, pc, away, workspace, pane, read, layout, asks }: { 
 
 /** Stands where the cross would. */
 export const Locked = ({ name }: { name: string }): ReactNode => <span role="img" aria-label={t.isLocked(name)} title={t.isLocked(name)} className="grid size-6.5 flex-none place-items-center text-dim"><Lock size={12} /></span>;
+
+/** The way back to the page of a program on the PC, for a phone, which shows no boxes beside a pane. The pane it was opened from may be gone: then it opens from the one that is `shown`. */
+export const useLocalPages = (pc: PcView, workspace: Workspace, shown: Pane): Choice[] => useOpen(`${pc.address}|${workspace.id}`).flatMap(({ at, pane }): Choice[] => {
+  const page = localPageAt(at);
+  return page === undefined ? [] : [{ id: at, icon: Globe, label: pageName(page), uses: "tab_page", href: linkTo(pc, paneOf(pc, pane) ? pane : shown.id, at) }];
+});
 
 export const splits = (pane: string, layout: Layout): Choice[] => [
   { icon: Columns2, label: t.splitRight, uses: "pane_split_right", act: () => void layout.change({ do: "split", pane, to: "right" }) },

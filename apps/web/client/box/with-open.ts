@@ -109,5 +109,7 @@ export function openBy(link: HTMLElement, pc: PcView, home: string, { pane, at }
   });
   opened(home, to, link);
 }
+/** Keeps what a phone shows on the whole screen among the boxes of the workspace `home`, and goes nowhere. */
+export const keepOpen = (home: string, place: Place): void => change(home, (all) => withOpen(all, place));
 /** Opens it beside its pane, in the workspace `home`, and goes there. */
 export function toSide(pc: PcView, home: string, place: Place): void { change(home, (all) => withOpen(all, place)); opened(home, place); go(linkTo(pc, place.pane), true); }

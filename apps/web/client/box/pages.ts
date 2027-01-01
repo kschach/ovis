@@ -13,6 +13,14 @@ export function isLocalPage(href: string): boolean {
   return url !== null && /^https?:$/.test(url.protocol) && LOOPBACK.test(url.hostname);
 }
 
+/** The address of such a page that a box shows (`web/…`), undefined for any other box. */
+export function localPageAt(at: string): string | undefined {
+  if (!at.startsWith("web/")) return undefined;
+  try { const page = decodeURIComponent(at.slice("web/".length)); return isLocalPage(page) ? page : undefined; } catch { return undefined; }
+}
+/** As a page is called where there is little room. */
+export const pageName = (page: string): string => page.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+
 /** What somebody types for such a page: `5173`, `localhost:5173/app`, or the whole address. */
 export function pageTyped(text: string): string | null {
   const typed = text.trim(), whole = /^https?:\/\//i.test(typed) ? typed : /^:?\d{1,5}(?:[/?#]|$)/.test(typed) ? `http://localhost:${typed.replace(/^:/, "")}` : `http://${typed}`;

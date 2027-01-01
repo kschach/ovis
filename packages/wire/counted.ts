@@ -31,7 +31,7 @@ export const CONTROLS = {
   agent: ["close_picked", "mute"],
   pc: ["again", "disconnect", "move", "old_page", "remove", "rename", "sort", "update", "why"],
   // the tabs, a pane of one with its menus, and what asked for a menu
-  tab: ["close", "close_others", "double_click", "menu", "middle_click", "move", "new", "new_agent", "open", "pane", "rename", "rest", "to_workspace"],
+  tab: ["close", "close_others", "double_click", "menu", "middle_click", "move", "new", "new_agent", "open", "page", "pane", "rename", "rest", "to_workspace"],
   pane: ["alerts", "back", "bring", "changes", "clear_name", "close", "copy_link", "double_click", "last", "menu", "next_waiting", "rename", "search", "split_down", "split_right", "swap", "web_page", "zoom"],
   menu: ["by_finger", "by_keys", "by_mouse"],
   // the shortcuts, by the name each has in apps/web/client/keys.ts
