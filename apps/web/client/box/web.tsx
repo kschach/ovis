@@ -11,7 +11,7 @@ import { t } from "./words.ts";
 import { type BoxProps, Frame, Note, TOOL } from "./frame.tsx";
 import { useGuarded } from "./keyboard.ts";
 import { BROWSER, NO_PAGE, wanted } from "./open.ts";
-import { pageTyped, reached } from "./pages.ts";
+import { pageName, pageTyped, reached } from "./pages.ts";
 
 const useBrowser = later(() => import("./browser.tsx"));
 /** The page in the browser of the PC, which comes with all that shows and drives it. */
@@ -24,7 +24,7 @@ function BrowserBox(given: BoxProps & { empty?: ReactNode }) {
 export function WebBox({ at, ...given }: BoxProps & { at: string }) {
   const { pc, pane, ends } = given, beside = useBesideIt(pc, pane.id), [loads, setLoads] = useState(0), [typed, setTyped] = useState(""), [wrong, setWrong] = useState(false), frame = useGuarded();
   // the servers of another PC are not reached from here
-  const name = at === NO_PAGE ? t.webPage : at.replace(/^https?:\/\//i, "").replace(/\/$/, ""), near = SERVED && pc.address === "";
+  const name = at === NO_PAGE ? t.webPage : pageName(at), near = SERVED && pc.address === "";
   if (at === NO_PAGE && !touch && !pc.watch) {
     if (pcOf(pc)?.browses) return <BrowserBox {...given} />;
     if (!near) return <Frame icon={Globe} name={name} {...ends}><Note><span className="block text-balance">{t.showsNoPage(pc.name)}</span></Note></Frame>;

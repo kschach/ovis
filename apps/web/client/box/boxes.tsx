@@ -27,7 +27,7 @@ import { withBack, withNext } from "./back.ts";
 import { change } from "./change.ts";
 import { boxesOf, boxWidth, BROWSER, type Open, type Place, SHOWN, thingAt } from "./open.ts";
 import { canReopen, close, reopen } from "./closed.ts";
-import { found, frontOf, openBy as opens, isFile, tabsIn, toSide, visibleFolder, withFront } from "./with-open.ts";
+import { found, frontOf, keepOpen, openBy as opens, isFile, tabsIn, toSide, visibleFolder, withFront } from "./with-open.ts";
 import { Tabs } from "./rail.tsx";
 import { WebBox } from "./web.tsx";
 import { AgentBox, type Beside } from "./agent.tsx";
@@ -53,7 +53,7 @@ export function Box({ at, ...given }: BoxProps & Pick<Place, "at">) {
   return kind === "file" ? <FileBox key={key} {...given} at={what} named={named} /> : kind === "web" ? <WebBox key={key} {...given} at={what} /> : kind === "helper" ? <HelperBox key={key} {...given} at={what} /> : <ChangesBox key={key} {...given} />;
 }
 
-export { canReopen, reopen, toSide };
+export { canReopen, keepOpen, reopen, toSide };
 /** Opens what a link leads to. `stands`: the boxes were in sight as it was pressed, and then the button of a folder closes the one that is, unless somebody writes in it. */
 export function openBy(link: HTMLElement, pc: PcView, home: string, place: Place, busy: ReadonlySet<number>, large: boolean, stands: boolean): void {
   const pane = paneOf(pc, place.pane), folder = pane && stands && !large && link.dataset["toggleFolder"] !== undefined ? visibleFolder(boxesOf(home), { pane: pane.id, at: fixed(pane, place.at) }) : undefined;

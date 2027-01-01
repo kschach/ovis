@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isLocalPage, pageTyped, reached, searchTyped, siteTyped } from "./pages.ts";
+import { isLocalPage, localPageAt, pageName, pageTyped, reached, searchTyped, siteTyped } from "./pages.ts";
 
 const at = (origin: string) => { const { protocol, hostname } = new URL(origin); return { protocol, hostname, origin }; };
 
@@ -11,6 +11,13 @@ test("a page of the PC is reached under the name this device knows the PC by, an
     expect(isLocalPage(other)).toBe(false);
     expect(reached(other, at("http://home:7317"))).toBeNull();
   }
+});
+
+test("a box is known for the page of a program on the PC, and no other box is", () => {
+  const page = "http://localhost:5173/a?b#c";
+  expect(localPageAt(`web/${encodeURIComponent(page)}`)).toBe(page);
+  expect(["web/-", "changes", "file/a.md", "helper/1", `web/${encodeURIComponent("https://example.com/")}`, "web/%ZZ"].map(localPageAt)).toEqual(Array(6).fill(undefined));
+  expect(["http://localhost:5173/", page].map(pageName)).toEqual(["localhost:5173", "localhost:5173/a?b#c"]);
 });
 
 test("a port is enough to name a page", () => {

@@ -3,7 +3,7 @@ import type { FrameLocator, Locator, Page } from "playwright-core";
 import { FILMS } from "../../../packages/wire/page.ts";
 import type { Way } from "./run.ts";
 import type { ScriptedPc } from "./server.ts";
-import { box, gone, see, until, type Ways } from "./ways.ts";
+import { box, gone, see, tap, until, type Ways } from "./ways.ts";
 
 /** An HTML file of a PC, drawn as the page it is: what it shows, and what it cannot do. */
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC", REPORT = "/home/me/shop/out/report.html", AT = "/pane/pay/file/out%2Freport.html";
@@ -513,6 +513,46 @@ export const PAGE_WAYS: Ways = {
     await page.keyboard.type("!");
     await grabs();
     await until(() => field.evaluate((field) => field === document.activeElement));
+  } },
+
+  "on a phone the menu of a tab leads back to the page of a program on the PC, also after a reload, and a wide window has it beside the chat": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const serves = (title: string) => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(`<!doctype html><title>${title}</title><h1>${title}</h1>`, { headers: { "content-type": "text/html" } }) });
+    using shop = serves("Shop"), docs = serves("Docs");
+    const [first, second] = [shop, docs].map(({ port }) => `localhost:${port}`) as [string, string];
+    pc.change("pay", { status: "idle" });
+    pc.writes("pay", `See http://${first}/ and http://${second}/ for it.`);
+    await open();
+    const dots = page.locator("[data-tab][data-on]").getByRole("button", { name: /^Actions for/ }), sheet = page.getByRole("dialog"), pages = sheet.getByRole("button", { name: /^localhost:/ });
+    const shows = (title: string): Promise<void> => see(page.frameLocator("iframe").getByRole("heading", { name: title }));
+    const back = async (): Promise<void> => { await page.getByRole("link", { name: "Back", exact: true }).tap(); await see(box(page)); };
+    const menu = async (...has: string[]): Promise<void> => { await dots.tap(); await see(sheet.getByText("Rename tab")); deepEqual(await pages.allTextContents(), has); };
+    await menu();
+    await page.keyboard.press("Escape");
+    await gone(sheet);
+    await page.getByRole("link", { name: first }).tap();
+    await shows("Shop");
+    await back();
+    await menu(first);
+    await tap(pages);
+    await shows("Shop");
+    await back();
+    await page.reload();
+    await see(box(page));
+    await menu(first);
+    await page.keyboard.press("Escape");
+    await gone(sheet);
+    // the page opened after it takes its place
+    await page.getByRole("link", { name: second }).tap();
+    await shows("Docs");
+    await back();
+    await menu(second);
+    await page.keyboard.press("Escape");
+    await gone(sheet);
+    // a phone that is unfolded
+    await page.setViewportSize({ width: 1100, height: 860 });
+    await shows("Docs");
+    await see(box(page));
   } },
 
   "a page that takes the keyboard while somebody types loses its scripts, and the words go on where they were": { size: { width: 1400, height: 860 }, device: { platform: "MacIntel", touch: 0 }, async walk(way) {

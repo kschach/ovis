@@ -2,8 +2,7 @@ import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowRightToLine, Bot, CopyX, Er
 import { useEffect, useState } from "react";
 import { panesIn } from "../../../../packages/wire/shape.ts";
 import type { Pane, Tab, Workspace } from "../../../../packages/wire/v1.ts";
-import { AskedMenu, type Subject, useAsked } from "../asked.tsx";
-import { go } from "../go.ts";
+import { AskedMenu, type Subject, useAsked } from "../asked.tsx";import { go } from "../go.ts";
 import { ofLink } from "../link-menu.tsx";
 import type { Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
@@ -18,12 +17,12 @@ import { lastOf } from "../workspaces.ts";
 import { isLocked, lockedBy } from "../locks.ts";
 import { words } from "./menu-words.ts";
 import { bringTo, toWorkspace } from "./moves.tsx";
-import { type Layout, nameOfTab, splits } from "./tabs.tsx";
+import { type Layout, nameOfTab, splits, useLocalPages } from "./tabs.tsx";
 
 /** The menu of a tab, and that of a pane with what its face has `offered`. */
 export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView; workspace: Workspace; shown: Pane; layout: Layout; offered: readonly Choice[] }) {
   const [asked, close] = useAsked("tab", "pane"), [renamed, rename] = useState<Tab | Pane | null>(null), [ending, end] = useState<{ tabs: readonly string[]; stays: Tab } | null>(null);
-  const [, kind, id = ""] = /^([a-z]+):(.*)$/s.exec(asked?.key ?? "") ?? [], tabs = tabsOf(pc, workspace), narrow = useNarrow();
+  const [, kind, id = ""] = /^([a-z]+):(.*)$/s.exec(asked?.key ?? "") ?? [], tabs = tabsOf(pc, workspace), narrow = useNarrow(), pages = useLocalPages(pc, workspace, shown);
   const at = tabs.findIndex((one) => kind === "tab" ? one.id === id : panesIn(one.shape).includes(id)), tab = tabs[at], pane = kind === "pane" ? paneOf(pc, id) : undefined;
 
   const hasLocked = ({ id }: Tab): boolean => lockedBy(pc.address, { do: "close_tab", tab: id }) !== undefined;
@@ -57,6 +56,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
       ];
       return { title, choices: [
         ...panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: one.agent ? () => <Mark agent={one.agent} /> : SquareTerminal, label: one.title, uses: "tab_pane", on: one.id === shown.id, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
+        ...narrow ? pages : [],
         ...layout.may ? [
           ...its ? [{ icon: Pencil, label: t.renamePane, uses: "pane_rename" as const, part: "", act: () => rename(its) }] : [],
           ...its && panes.length > 1 ? [{ icon: X, label: t.closePane, uses: "pane_close" as const, ends: true as const, act: () => layout.close(tab, its.id) }] : [],
